@@ -248,6 +248,8 @@ ai-md-editor/
 | 79 | 源码模式的 textarea 必须撑满编辑区（1.0.0）：`min-height: 60vh`（写死 60% 视口）+ 容器 `padding-bottom: 96px` + 容器不撑满，三者叠加会在内容下方空出 182px（667px 编辑区里占 27%），长文档还会被 textarea 内部滚动裁掉。做法：容器加 `.editor-inner--source`（`flex column` + `height: 100%` + 底部 padding 收到 24px），textarea `flex: 1; min-height: 0`，滚动交给 textarea 自己。**别给 textarea 用 vh 写死高度**，它要随查找栏开合与窗口缩放变化；WYSIWYG 的 96px 呼吸留白也不要沿用，那是给渲染视图滚动到底用的。E2E 断言 `fillRatio > 0.9 && gapBelow ≤ 32 && overflowBelow ≤ 1` |
 | 80 | CI 只在打 tag 时触发（1.0.0）：`on.push` 只留 `tags: ['v*']`，去掉 `branches: [main]` 与 `pull_request`。原因是一次发版会在 main 和 tag 上各跑一遍，main 那条只跑测试、不产出任何东西。代价是 push main 没有 CI 兜底，**提交前必须本地 `npm test` 通过**。手动 `workflow_dispatch` 保留（`targets` 开关要用），它不建 Release。配套把 E2E 会话恢复用例超时从 20s 提到 30s 并在超时分支输出窗口诊断——它正是卡在 20s 上把上一版发版判成失败的 |
 | 81 | 交付通道改为 GitHub Release，不再本地打包（1.0.1 起）：①用户明确「不要在我本地打包了，我去 Release 下载」，所以 §2.1 收尾取消「本地出 dmg + present_files」，改为「清理 → 测试 → 文档 → 推 main」，本地出包降级为 #58 应急路径；②因为 Release 成了唯一交付源，**`build` 必须 `needs: [plan, test]`**——原来只 `needs: plan`、`test` 独立并行，测试红了照样发版，等于把坏包推给用户；串行多花 2–3 分钟换「发出去的包一定测过」；③**发版按需攒批**：日常只推 main，不升版本不打 tag，用户说「发版」才升 5 处版本号 + `release:check` + 打 tag；不要每次提交都发版，否则 Release 列表被小改动填满、tag 也会变脏 |
+| 82 | 打包配置必须声明 `fileAssociations`（`md/markdown/mdown/mkd`，`role: Editor`，`rank: Default`）。`Info.plist` 缺少 `CFBundleDocumentTypes` 时，LaunchServices 会拒绝把文档交给应用：`open -a` 返回 `-10820`，Finder 双击则弹出以**文件名**为对象的「Apple 无法验证…要移到废纸篓吗」——文案指向文档而非应用，极容易被误判成签名/公证问题，实际与 `codesign`、`com.apple.quarantine`、`lsregister` 全无关，补上文档类型即好。改这条配置后必须打一次 `--dir` 包核对 `Info.plist`，`tsc`/单测都不覆盖它 |
+
 
 ### 14.1 扩展语法的实现位置（改动前务必先读）
 

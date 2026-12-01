@@ -4,6 +4,14 @@
 
 ## 未发布
 
+### 修复：安装包不注册文档类型，双击 .md 打不开
+
+- **现象**：装了应用之后，在 Finder 里双击 `.md`、或用「打开方式 → MarkdownNote」打开，弹的是「Apple 无法验证该 md 文件，要移到废纸篓吗」，而不是正常打开；`open -a MarkdownNote x.md` 则静默失败，返回 `error -10820`。看起来像应用被 Gatekeeper 拦了，其实与应用签名无关。
+- **根因**：`electron-builder.json` 从来没有配过 `fileAssociations`，产物的 `Info.plist` 里**完全没有 `CFBundleDocumentTypes`**，等于对 LaunchServices 声明「我不支持任何文档类型」。系统因此拒绝把文档交给这个应用；Finder 双击时这个拒绝被包装成那句以文件名为对象的 Gatekeeper 文案（按钮是「移到废纸篓」，只作用于文档），所以弹窗里看不到应用名，也就无从判断到底是哪出问题。
+- **定位证据**：给同一个应用的临时克隆注入 `CFBundleDocumentTypes` 并重签后，带 `com.apple.quarantine` 的 md 立刻能打开；清理隔离属性、换后缀、重新注册 LaunchServices 都无效，只有补文档类型有效。
+- **修法**：`electron-builder.json` 增加 `fileAssociations`（`md` / `markdown` / `mdown` / `mkd`，`role: Editor`，`rank: Default`），产物 `Info.plist` 由此生成 `CFBundleDocumentTypes`；Windows 的 NSIS 安装包顺带写入同一条关联。
+- **范围**：只影响安装包；应用内的打开 / 拖拽 / 最近文件逻辑不变（主进程的 `open-file` 队列本来就已就绪）。
+
 ### 分发：安装包只从 Release 获取
 
 - **取消本地打包**：日常收尾不再在本机出 dmg，用户统一从 [Releases](https://github.com/jxwuqingyan/ai-md-editor/releases) 下载。本地 `electron-builder` + `scripts/make-dmg.sh` 降级为应急路径，仅在 CI 不可用或排查打包问题时使用，产物用完即清。

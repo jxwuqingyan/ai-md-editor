@@ -55,6 +55,8 @@ npm test             # 单元测试 + 菜单校验 + 退出流程 + Electron 端
 
 安装包统一从 [Releases](https://github.com/jxwuqingyan/ai-md-editor/releases) 下载：macOS 取 `MarkdownNote-<版本>-arm64.dmg`（Apple Silicon），Windows 取 `MarkdownNote.Setup.<版本>.exe`。包为 ad-hoc 签名、未公证，macOS 首次打开请右键→打开，或执行 `xattr -dr com.apple.quarantine /Applications/MarkdownNote.app`。
 
+安装包内置文档类型声明（`CFBundleDocumentTypes`），`.md` / `.markdown` / `.mdown` / `.mkd` 会注册到系统，可以在 Finder 里双击、拖到 Dock 图标、或用「打开方式」交给本应用打开。若双击仍被别的编辑器抢走，右键该文件 →「显示简介」→「打开方式」选 MarkdownNote →「全部更改」即可改默认。
+
 ## 打包
 
 安装包不在本机产出，全部由 CI 在打 `v*` tag 时构建并挂到 Release。CI 只在**打 `v*` tag**（或手动 `workflow_dispatch`）时触发，提交到 main 不产生运行记录——日常改动的验证靠本地 `npm test`。公开仓库使用 GitHub 托管 runner 不消耗额度。

@@ -7,6 +7,15 @@
   },
   "npmRebuild": false,
   "files": ["out/**/*", "package.json"],
+  "fileAssociations": [
+    {
+      "ext": ["md", "markdown", "mdown", "mkd"],
+      "name": "Markdown Document",
+      "description": "Markdown 文档",
+      "role": "Editor",
+      "rank": "Default"
+    }
+  ],
   "mac": {
     "target": ["dmg"],
     "category": "public.app-category.productivity",
