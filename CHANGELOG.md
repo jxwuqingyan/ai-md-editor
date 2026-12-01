@@ -4,6 +4,12 @@
 
 ## 未发布
 
+### 修复：Release 说明里出现两条相同的 Full Changelog
+
+- **现象**：v1.0.0 的 Release 正文只有两行完全一样的 `**Full Changelog**: .../commits/v1.0.0`。
+- **根因**：`build` 是矩阵 job（macOS arm64 + Windows x64），两个 job 都调 `action-gh-release` 且都开了 `generate_release_notes`；第二个 job 在已存在的正文上再生成一遍，于是同一行被追加两次。
+- **修法**：拆成两步，说明只生成一次——「不存在才 `gh release create --generate-notes`，存在就跳过」，附件用 `gh release upload --clobber` 补传。并发创建时后到者失败，回查一次确认存在即可。重发同名 tag 时 `--clobber` 会覆盖旧包，避免留着带 bug 的安装包。
+
 ### 修复：安装包不注册文档类型，双击 .md 打不开
 
 - **现象**：装了应用之后，在 Finder 里双击 `.md`、或用「打开方式 → MarkdownNote」打开，弹的是「Apple 无法验证该 md 文件，要移到废纸篓吗」，而不是正常打开；`open -a MarkdownNote x.md` 则静默失败，返回 `error -10820`。看起来像应用被 Gatekeeper 拦了，其实与应用签名无关。
