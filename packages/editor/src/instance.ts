@@ -51,6 +51,7 @@ import type { EditorView } from '@milkdown/kit/prose/view';
 import { highlight } from '@milkdown/plugin-highlight';
 import { math } from '@milkdown/plugin-math';
 import { diagram } from '@milkdown/plugin-diagram';
+import { mermaidViewPlugin } from './mermaidView';
 import { underlineRemark, underlineSchema } from './underline';
 import { frontmatterRemark, frontmatterSchema } from './frontmatter';
 import { configureStringify } from './stringify';
@@ -207,6 +208,8 @@ export async function createEditor(
     // 编辑态底部的「查看帮助文档」走渲染层注入的外部链接打开方式
     .use(mathNodeViewPlugin)
     .use(diagram)
+    // Mermaid 渲染视图：diagram 插件只做语法层，不画图，这里补 NodeView
+    .use(mermaidViewPlugin)
     .create();
 
   /** 统一的 action 入口：拿到 view 后执行自定义 ProseMirror 事务 */

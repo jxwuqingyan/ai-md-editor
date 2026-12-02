@@ -4,6 +4,19 @@
 
 ## 未发布
 
+### 新增：Mermaid 图表真正渲染成图
+
+- **现象**：文档里的 ```` ```mermaid ```` 代码块在所见即所得里只显示一段源码文本，没有任何图；斜杠菜单、工具栏也没有插入入口。此前 README 写的「Mermaid 图表」名不副实。
+- **根因**：`@milkdown/plugin-diagram@7.7.0` 只提供 diagram 节点 schema、与 ```` ```mermaid ```` 的互相转换（remark）以及输入规则 / 命令，**整个包里没有 NodeView，`mermaid.render()` 一次都没调用**。节点 `toDOM` 只是把源码塞进 `div[data-type=diagram]` 的 `textContent`，所以看到的就是源码。
+- **修法**：新增 `packages/editor/src/mermaidView.ts`，给 `diagram` 节点挂 NodeView：
+  - `mermaid.render(id, code)` 输出 SVG 塞进画布，异步返回带序号校验，避免快速编辑时旧结果覆盖新结果；
+  - 主题跟随：读应用根节点的 `--bg-app` 算亮度判断明暗，`theme: 'dark' | 'default'`；用 `MutationObserver` 盯根节点 style，主题一切换就重绘；
+  - 语法错误只在图块内显示「Mermaid 图表语法错误 + 报错信息」，不影响文档其它内容；
+  - 点击图块进入源码编辑（文本框），失焦 / ⌘·Ctrl+Enter 提交，Esc 放弃，改完立即重绘并把源码写回 ```` ```mermaid ```` 代码块。
+- **配套**：`global.css` 加图块样式（居中、超宽横向滚动、悬停淡底、错误与编辑态）；`instance.ts` 在 `diagram` 之后挂上视图插件。
+- **验证**：E2E 新增 5 条断言——渲染出 3 个节点且不再显示 `graph TD` 源码、点击带出原文、改源码后重绘、源码写回代码块、切深色后图仍在（266/266 通过）。
+- **仍未做**：导出 HTML / PDF / Word 时 Mermaid 仍按源码文本输出，不输出图。
+
 ### 修复：安装包里的应用签名残缺，装完被判「已损坏」
 
 - **现象**：从 Release 装的 app，`codesign -dv` 显示 `Identifier=Electron`、`Info.plist=not bound`、`Sealed Resources=none`，`codesign --verify` 报 `code has no resources but signature indicates they must be present`。系统因此可能把应用判成「已损坏」，右键打开也未必管用。

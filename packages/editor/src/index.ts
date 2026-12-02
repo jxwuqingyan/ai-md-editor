@@ -8,6 +8,7 @@
  * - selection.ts 光标表格上下文监听插件
  * - slash.ts     斜杠快速插入菜单插件（输入「/」弹出）
  * - highlight.ts Shiki 代码高亮初始化
+ * - mermaidView.ts Mermaid 图表渲染节点视图（diagram 插件只做语法层，不画图）
  * - underline / frontmatter / stringify / decorations  扩展语法兼容
  */
 

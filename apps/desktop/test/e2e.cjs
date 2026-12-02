@@ -2610,6 +2610,86 @@ async function runTests() {
   );
 
 
+  // ===== 10.11.1 Mermaid 图表：打开文档即渲染成图，点击可改源码 =====
+  // diagram 插件只做语法层（把 ```mermaid 转成 diagram 节点），不画图；
+  // 渲染由 mermaidView.ts 的 NodeView 负责，这里断言「真的出现 svg」而非只有源码文本。
+  const MERMAID_DOC = '# 图表\n\n```mermaid\ngraph TD\n  A[开始] --> B{判断}\n  B --> C[结束]\n```\n\n正文\n';
+  await resetDoc(MERMAID_DOC);
+  const mermaidRender = await waitFor(
+    () =>
+      exec(`(() => {
+        const box = document.querySelector('.md-mermaid');
+        const svg = box && box.querySelector('svg');
+        if (!svg) return null;
+        return JSON.stringify({
+          nodes: svg.querySelectorAll('g.node').length,
+          label: (svg.textContent || '').includes('开始'),
+          raw: (box.textContent || '').includes('graph TD')
+        });
+      })()`),
+    { label: 'Mermaid 渲染为 SVG', timeout: 20000 }
+  ).catch(() => null);
+  const mermaidState = String(mermaidRender ?? '');
+  check(
+    'Mermaid 代码块渲染成图（不是一段源码文本）',
+    mermaidState.includes('"nodes":3') && mermaidState.includes('"label":true') && mermaidState.includes('"raw":false'),
+    mermaidState
+  );
+
+  // 点击图块进入源码编辑
+  await clickSelector('.md-mermaid', 0);
+  const mermaidInput = await waitFor(
+    () =>
+      exec(`(() => {
+        const input = document.querySelector('.md-mermaid-input');
+        return input ? input.value : false;
+      })()`),
+    { label: '图表进入源码编辑', timeout: 8000 }
+  ).catch(() => null);
+  check(
+    '点击图表进入源码编辑并带出原文',
+    typeof mermaidInput === 'string' && mermaidInput.includes('graph TD'),
+    String(mermaidInput)
+  );
+
+  // 改源码后 ⌘+Enter 提交：应重新渲染，并把新源码写回 Markdown
+  await exec(`(() => {
+    const input = document.querySelector('.md-mermaid-input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(input, 'graph LR\\n  X[甲] --> Y[乙]');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+    return true;
+  })()`);
+  const mermaidRedrawn = await waitFor(
+    () =>
+      exec(`(() => {
+        const svg = document.querySelector('.md-mermaid svg');
+        return svg && (svg.textContent || '').includes('甲') ? true : null;
+      })()`),
+    { label: '图表按新源码重绘', timeout: 15000 }
+  ).catch(() => null);
+  check('改源码后图表重新渲染', mermaidRedrawn === true, String(mermaidRedrawn));
+  const mermaidSource = await expectMarkdown('graph LR', '图表源码写回 Markdown');
+  check(
+    '图表源码写回 ```mermaid 代码块',
+    mermaidSource.includes('```mermaid') && mermaidSource.includes('X[甲]'),
+    JSON.stringify(mermaidSource.slice(0, 80))
+  );
+
+  // 主题切换后应重绘（图里文字颜色跟随主题），至少要保证图还在、没被清空
+  await exec(`window.api.updateSettings({ themeMode: 'dark', themeId: 'dark' })`);
+  const mermaidAfterTheme = await waitFor(
+    () => exec(`Boolean(document.querySelector('.md-mermaid svg'))`),
+    { label: '深色主题下图表仍在', timeout: 15000 }
+  ).catch(() => null);
+  check('切换深色主题后图表依然渲染', mermaidAfterTheme === true, String(mermaidAfterTheme));
+  await exec(`window.api.updateSettings({ themeMode: 'light', themeId: 'light' })`);
+  await waitFor(() => exec(`Boolean(document.querySelector('.md-mermaid svg'))`), {
+    label: '浅色主题下图表仍在',
+    timeout: 15000
+  }).catch(() => null);
+
   // ===== 10.12 查找 / 替换 =====
   await resetDoc('苹果 香蕉 苹果\n\n橘子 苹果\n');
   menuAction('edit:replace');
