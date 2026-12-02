@@ -4,6 +4,13 @@
 
 ## 未发布
 
+### 修复：安装包里的应用签名残缺，装完被判「已损坏」
+
+- **现象**：从 Release 装的 app，`codesign -dv` 显示 `Identifier=Electron`、`Info.plist=not bound`、`Sealed Resources=none`，`codesign --verify` 报 `code has no resources but signature indicates they must be present`。系统因此可能把应用判成「已损坏」，右键打开也未必管用。
+- **根因**：CI 里设了 `CSC_IDENTITY_AUTO_DISCOVERY=false`（没有 Apple Developer 证书，怕打包失败），electron-builder 于是**完全跳过签名**，`.app` 只剩 Electron 二进制自带的 linker-signed 签名——那是给裸二进制用的，不是给 bundle 用的，资源和 `Info.plist` 全都没封签。
+- **修法**：新增 `scripts/adhoc-sign.cjs` 作为 `afterPack` 钩子，在打包后、生成 dmg/exe 之前跑 `codesign --force --deep --sign -` 补 ad-hoc 签名，并立刻 `codesign --verify --strict --deep` 自检，签不好就让构建失败。`afterPack` 选在 electron-builder 自己的签名步骤之前执行，因此即使证书发现被关掉也一定会跑到。
+- **效果**：产物 `Identifier=com.markdownnote.app`、`Sealed Resources version=2`、`codesign --verify --strict --deep` 通过。ad-hoc 仍过不了 Gatekeeper 公证，首次启动依旧要右键→打开，但不再是「已损坏」，也不会出现签名自相矛盾导致的诡异拦截。
+
 ### 修复：Release 说明里出现两条相同的 Full Changelog
 
 - **现象**：v1.0.0 的 Release 正文只有两行完全一样的 `**Full Changelog**: .../commits/v1.0.0`。

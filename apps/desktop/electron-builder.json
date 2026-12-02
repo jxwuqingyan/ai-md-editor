@@ -7,6 +7,7 @@
   },
   "npmRebuild": false,
   "files": ["out/**/*", "package.json"],
+  "afterPack": "../../scripts/adhoc-sign.cjs",
   "fileAssociations": [
     {
       "ext": ["md", "markdown", "mdown", "mkd"],
