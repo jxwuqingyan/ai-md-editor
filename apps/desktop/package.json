@@ -1,6 +1,6 @@
 {
   "name": "@ai-md-editor/desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "MarkdownNote - 跨平台本地 Markdown 编辑器",
   "author": "wuqingyan <1131169640@qq.com>",
