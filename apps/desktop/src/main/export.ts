@@ -15,6 +15,7 @@ import { marked } from 'marked';
 import type { ExportFormat } from '@ai-md-editor/shared';
 import { extractMath, restoreMath, escapeHtml } from './mathExport';
 import { inlineLocalImages } from './exportAssets';
+import { renderMermaidInHtml, type MermaidOutput } from './mermaidExport';
 
 /** katex.min.css 缓存：woff2 字体全部内联为 data URI（约 1.5MB，仅含公式的文档才嵌入） */
 let katexCssCache: string | null = null;
@@ -147,12 +148,45 @@ ${mathCss}
   .toc-level-3 { padding-left: 1.8em; }
   .toc-level-4, .toc-level-5, .toc-level-6 { padding-left: 2.7em; }
   .toc a { color: #444; }
+  .mermaid-figure { margin: 1em 0; text-align: center; }
+  .mermaid-figure svg, .mermaid-figure img { max-width: 100%; height: auto; }
+  .mermaid-figure-error {
+    text-align: left;
+    color: #b42318;
+    font-size: 0.9em;
+    background: #fef3f2;
+    border: 1px solid #fecdca;
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
 </style>
 </head>
 <body>
 ${body}
 </body>
 </html>`;
+}
+
+/**
+ * 导出用 HTML：在 buildHtml 的基础上把 ```mermaid 代码块渲染成图。
+ *
+ * marked 只把代码块输出成 `<pre><code class="language-mermaid">`，主进程没有 DOM
+ * 跑不了 mermaid，所以这一步交给 `mermaidExport` 的隐藏窗口完成。
+ * HTML / PDF 用矢量 SVG；Word 对 HTML 内联 SVG 支持差，改用 2 倍 PNG。
+ */
+async function buildHtmlWithMermaid(
+  markdown: string,
+  title: string,
+  options: { math?: 'render' | 'text'; docDir?: string | null; mermaid?: MermaidOutput }
+): Promise<string> {
+  const html = buildHtml(markdown, title, options);
+  if (!options.mermaid) return html;
+  try {
+    return await renderMermaidInHtml(html, options.mermaid);
+  } catch {
+    // 渲染失败时退回只有源码块的 HTML，导出本身不能失败
+    return html;
+  }
 }
 
 /**
@@ -164,7 +198,7 @@ export async function exportHtml(
   title: string,
   docDir: string | null = null
 ): Promise<void> {
-  const html = buildHtml(markdown, title, { docDir });
+  const html = await buildHtmlWithMermaid(markdown, title, { docDir, mermaid: 'svg' });
   await writeFile(filePath, html, 'utf-8');
 }
 
@@ -177,8 +211,8 @@ export async function exportWord(
   title: string,
   docDir: string | null = null
 ): Promise<void> {
-  // Word 无法渲染 KaTeX HTML，公式保留 TeX 原文
-  const html = buildHtml(markdown, title, { math: 'text', docDir });
+  // Word 无法渲染 KaTeX HTML，公式保留 TeX 原文；Mermaid 用 PNG，Word 对内联 SVG 支持差
+  const html = await buildHtmlWithMermaid(markdown, title, { math: 'text', docDir, mermaid: 'png' });
   // 加 Word 识别 META 头，确保以 .doc 打开时按 HTML 解析
   const wordHtml = html.replace(
     '</head>',
@@ -198,7 +232,7 @@ export async function exportPdf(
   title: string,
   docDir: string | null = null
 ): Promise<void> {
-  const html = buildHtml(markdown, title, { docDir });
+  const html = await buildHtmlWithMermaid(markdown, title, { docDir, mermaid: 'svg' });
   const tempHtml = join(
     tmpdir(),
     `markdownnote-export-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`

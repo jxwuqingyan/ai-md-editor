@@ -2,6 +2,19 @@
 
 > 项目功能更新记录，编写整体功能说明时需参考本文件。
 
+## 1.2.0 - 2026-12-03
+
+> 把 Mermaid 图表补到导出链路上：HTML / PDF / Word 都能带图，不再退化成源码块。
+
+### 新增：导出 HTML / PDF / Word 时渲染 Mermaid 图表
+
+- **背景**：1.1.0 让编辑器里能看图，但导出走的仍是 marked，` ```mermaid ` 只输出成 `<pre><code class="language-mermaid">`，导出文件里还是一段源码。
+- **实现**：新增 `apps/desktop/src/main/mermaidExport.ts`。主进程没有 DOM，跑不了 mermaid，因此复用导出 PDF 已有的「隐藏 BrowserWindow」套路：把 mermaid 的 UMD 包（3.3MB）与一段渲染脚本内联进临时 HTML，加载后在页面里逐块 `mermaid.render()`，完成后取回 `document.body.innerHTML` 替换原 HTML。
+- **两种输出**：HTML / PDF 用矢量 SVG（PDF 走 `printToPDF`，矢量不失真）；Word 用 2 倍 PNG——Word 对 HTML 内联 SVG 支持很差，常显示空白，于是用 canvas 栅格化。栅格化必须避开 `foreignObject`，所以 PNG 模式关闭 `htmlLabels`，标签改走 SVG 文本，白底填充避免透明发脏。
+- **降级**：没有 mermaid 代码块时直接返回原 HTML，不开窗口；渲染异常或超时（20s）只在对应位置留一行错误说明，导出本身不失败。
+- **踩坑：`String.replace` 的替换模式**。第一版用字符串替换把 mermaid 包塞进 `</body>` 前面，结果页面里 `mermaid is not defined`——mermaid.min.js 里存在 `$&`、`$'` 这类序列，被 `replace` 当成替换模式展开，整段 HTML 被搅碎。改用函数式替换（`() => ...`）后才正常。
+- **验证**：E2E 新增 2 条断言——导出 HTML 含 `class="mermaid-figure"` 与 `<svg>` 且不再有 `language-mermaid`；导出 Word 含 `src="data:image/png;base64,`（268/268 通过）。
+
 ## 1.1.0 - 2026-12-02
 
 > 本版主线是把 Mermaid 图表补成真正可用的能力；同时修掉三项与安装包分发有关的问题（文档类型未注册、签名残缺、Release 说明重复）。

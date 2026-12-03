@@ -250,6 +250,8 @@ ai-md-editor/
 | 81 | 交付通道改为 GitHub Release，不再本地打包（1.0.1 起）：①用户明确「不要在我本地打包了，我去 Release 下载」，所以 §2.1 收尾取消「本地出 dmg + present_files」，改为「清理 → 测试 → 文档 → 推 main」，本地出包降级为 #58 应急路径；②因为 Release 成了唯一交付源，**`build` 必须 `needs: [plan, test]`**——原来只 `needs: plan`、`test` 独立并行，测试红了照样发版，等于把坏包推给用户；串行多花 2–3 分钟换「发出去的包一定测过」；③**发版按需攒批**：日常只推 main，不升版本不打 tag，用户说「发版」才升 5 处版本号 + `release:check` + 打 tag；不要每次提交都发版，否则 Release 列表被小改动填满、tag 也会变脏 |
 | 82 | 打包配置必须声明 `fileAssociations`（`md/markdown/mdown/mkd`，`role: Editor`，`rank: Default`）。`Info.plist` 缺少 `CFBundleDocumentTypes` 时，LaunchServices 会拒绝把文档交给应用：`open -a` 返回 `-10820`，Finder 双击则弹出以**文件名**为对象的「Apple 无法验证…要移到废纸篓吗」——文案指向文档而非应用，极容易被误判成签名/公证问题，实际与 `codesign`、`com.apple.quarantine`、`lsregister` 全无关，补上文档类型即好。改这条配置后必须打一次 `--dir` 包核对 `Info.plist`，`tsc`/单测都不覆盖它 |
 | 83 | macOS 产物必须由 `scripts/adhoc-sign.cjs`（`afterPack` 钩子）补 ad-hoc 签名。CI 无证书、`CSC_IDENTITY_AUTO_DISCOVERY=false` 会让 electron-builder **完全跳过**签名，产物只剩 Electron 二进制的 linker-signed 签名（`Identifier=Electron`、`Info.plist` 未绑定、`Sealed Resources=none`），`codesign --verify` 失败，装完被判「已损坏」。钩子必须选 `afterPack` 而不是 `afterSign`：签名被关掉时 `afterSign` 可能根本不触发。ad-hoc 过不了 Gatekeeper，首次启动仍需右键→打开，但签名自洽。改完必须本地用 `CSC_IDENTITY_AUTO_DISCOVERY=false` 打一次 `--dir` 包验证 `codesign -dv` 显示 `com.markdownnote.app` 且 `--verify --strict --deep` 通过 |
+| 84 | 导出链路的 Mermaid 渲染放主进程隐藏窗口（`main/mermaidExport.ts`）：主进程没有 DOM，把 mermaid UMD 内联进临时 HTML，页面内 `mermaid.render()` 后取回 `body.innerHTML`。HTML/PDF 用 SVG，Word 用 2 倍 PNG（Word 对内联 SVG 支持差）；PNG 模式必须关 `htmlLabels`，否则 SVG 里是 `foreignObject`，canvas 栅格化会得到空白。**把大段文本塞进 `String.replace` 的替换串必须用函数式替换**——mermaid 包内含 `$&`、`$'` 序列，会被当成替换模式展开，导致整段 HTML 被搅碎（症状是页面里 `mermaid is not defined`） |
+
 
 
 ### 14.1 扩展语法的实现位置（改动前务必先读）

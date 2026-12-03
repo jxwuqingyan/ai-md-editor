@@ -1510,6 +1510,58 @@ async function runTests() {
     String(exportedHtml).match(/<title>[^<]*<\/title>/)?.[0] ?? ''
   );
 
+  // 导出带 Mermaid：HTML / PDF 出矢量 SVG，Word 出 2 倍 PNG（Word 对内联 SVG 支持差）
+  writeFileSync(
+    join(root, '图表导出.md'),
+    '# 图表\n\n```mermaid\ngraph TD\n  A[开始] --> B[结束]\n```\n\n正文\n',
+    'utf-8'
+  );
+  await exec(`document.querySelector('.filetree-more-btn').click()`);
+  await waitFor(() => exec(`Boolean(document.querySelector('.filetree-menu'))`), { label: '⋮ 菜单弹出（图表导出）' });
+  await exec(`[...document.querySelectorAll('.filetree-menu-item')].find((el) => el.textContent === '刷新').click()`);
+  await waitFor(
+    () => exec(`[...document.querySelectorAll('.tree-name')].some((el) => el.textContent === '图表导出.md')`),
+    { label: '文件树出现图表导出', timeout: 8000 }
+  );
+  await exec(
+    `[...document.querySelectorAll('.tree-item.tree-file')].find((el) => el.textContent === '图表导出.md').click()`
+  );
+  await waitFor(
+    () => exec(`document.querySelector('.tab-active .tab-name')?.textContent === '图表导出.md'`),
+    { label: '打开图表导出样例', timeout: 15000 }
+  );
+
+  const mermaidHtmlOut = join(root, '图表导出.html');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: mermaidHtmlOut });
+  menuAction('file:export-html');
+  const exportedMermaidHtml = await waitFor(
+    () => (existsSync(mermaidHtmlOut) ? readFileSync(mermaidHtmlOut, 'utf-8') : null),
+    { label: '导出含图表的 HTML', timeout: 40000 }
+  ).catch(() => null);
+  check(
+    '导出 HTML 把 Mermaid 渲染成 SVG（不再留源码块）',
+    typeof exportedMermaidHtml === 'string' &&
+      exportedMermaidHtml.includes('class="mermaid-figure"') &&
+      exportedMermaidHtml.includes('<svg') &&
+      !exportedMermaidHtml.includes('language-mermaid'),
+    String(exportedMermaidHtml).slice(0, 80)
+  );
+
+  const mermaidWordOut = join(root, '图表导出.doc');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: mermaidWordOut });
+  menuAction('file:export-word');
+  const exportedMermaidWord = await waitFor(
+    () => (existsSync(mermaidWordOut) ? readFileSync(mermaidWordOut, 'utf-8') : null),
+    { label: '导出含图表的 Word', timeout: 40000 }
+  ).catch(() => null);
+  check(
+    '导出 Word 把 Mermaid 栅格化为 PNG',
+    typeof exportedMermaidWord === 'string' &&
+      exportedMermaidWord.includes('src="data:image/png;base64,') &&
+      !exportedMermaidWord.includes('language-mermaid'),
+    String(exportedMermaidWord).slice(0, 80)
+  );
+
   // ===== 10.2 斜杠菜单：输入「/」弹出快速插入，过滤 / 点击 / 键盘确认 / 最近使用 =====
   // 前面的用例可能让窗口失焦：鼠标注入不一定会带回焦点，blur 会把菜单关掉，
   // 每次键入前都显式把焦点还给编辑器。
