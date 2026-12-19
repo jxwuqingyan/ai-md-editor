@@ -251,6 +251,7 @@ ai-md-editor/
 | 82 | 打包配置必须声明 `fileAssociations`（`md/markdown/mdown/mkd`，`role: Editor`，`rank: Default`）。`Info.plist` 缺少 `CFBundleDocumentTypes` 时，LaunchServices 会拒绝把文档交给应用：`open -a` 返回 `-10820`，Finder 双击则弹出以**文件名**为对象的「Apple 无法验证…要移到废纸篓吗」——文案指向文档而非应用，极容易被误判成签名/公证问题，实际与 `codesign`、`com.apple.quarantine`、`lsregister` 全无关，补上文档类型即好。改这条配置后必须打一次 `--dir` 包核对 `Info.plist`，`tsc`/单测都不覆盖它 |
 | 83 | macOS 产物必须由 `scripts/adhoc-sign.cjs`（`afterPack` 钩子）补 ad-hoc 签名。CI 无证书、`CSC_IDENTITY_AUTO_DISCOVERY=false` 会让 electron-builder **完全跳过**签名，产物只剩 Electron 二进制的 linker-signed 签名（`Identifier=Electron`、`Info.plist` 未绑定、`Sealed Resources=none`），`codesign --verify` 失败，装完被判「已损坏」。钩子必须选 `afterPack` 而不是 `afterSign`：签名被关掉时 `afterSign` 可能根本不触发。ad-hoc 过不了 Gatekeeper，首次启动仍需右键→打开，但签名自洽。改完必须本地用 `CSC_IDENTITY_AUTO_DISCOVERY=false` 打一次 `--dir` 包验证 `codesign -dv` 显示 `com.markdownnote.app` 且 `--verify --strict --deep` 通过 |
 | 84 | 导出链路的 Mermaid 渲染放主进程隐藏窗口（`main/mermaidExport.ts`）：主进程没有 DOM，把 mermaid UMD 内联进临时 HTML，页面内 `mermaid.render()` 后取回 `body.innerHTML`。HTML/PDF 用 SVG，Word 用 2 倍 PNG（Word 对内联 SVG 支持差）；PNG 模式必须关 `htmlLabels`，否则 SVG 里是 `foreignObject`，canvas 栅格化会得到空白。**把大段文本塞进 `String.replace` 的替换串必须用函数式替换**——mermaid 包内含 `$&`、`$'` 序列，会被当成替换模式展开，导致整段 HTML 被搅碎（症状是页面里 `mermaid is not defined`） |
+| 85 | 布局：`.app` 必须显式 `grid-template-columns: minmax(0, 1fr)`，不能只写 `grid-template-rows`。默认 auto 列会被标签栏的长内容撑开（9 个标签 → 整列 1834px），`.main` 跟着变宽，`.editor-inner` 的 `margin: 0 auto` 在超宽列里居中就会偏右，页面还出现横向滚动。配套：活动标签由 `Tabs.tsx` 滚动到可视区中间；Tabs 菜单「滚动关闭」要忽略 `.tab-scroll` 自身滚动，否则右键切标签触发的自动居中会把菜单立刻关掉。E2E 断言：`overflowX<=1`、编辑区中心==滚动区中心、当前标签在可视区 |
 
 
 
@@ -365,3 +366,4 @@ ai-md-editor/
 - `docs/技术方案文档.md` — 完整技术方案（架构/模块/WYSIWYG 方案/里程碑/风险）
 - `docs/UI-UX设计规范.md` — UI/UX 设计规范（原则/去 AI 味清单/design tokens/动效/检查清单）
 - `CHANGELOG.md` — 功能更新记录
+

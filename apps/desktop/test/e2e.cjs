@@ -293,7 +293,6 @@ async function runTests() {
   const win = await waitFor(() => getWindow(), { label: '窗口创建' });
   await waitFor(() => exec(`Boolean(document.querySelector('.app'))`), { label: 'React 挂载' });
   check('窗口与渲染层启动', true, `windowSize=${win.getContentSize().join('x')}`);
-
   // ===== 0.5 就绪前排队的 open-file 在启动后自动打开 =====
   const queuedTab = await waitFor(
     () =>
@@ -2296,8 +2295,16 @@ async function runTests() {
   const caretToListItem = async (index) => {
     await clickSelector('.ProseMirror li p', index);
     await focusEditor();
-    pressKey('Home');
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    // 按键注入偶发丢失（测试窗口不是系统前台窗口时更明显），Home 没生效就补发，
+    // 直到光标真的回到行首再退格——否则退格会把本项并进上一项，用例随机失败
+    const atLineStart = () =>
+      exec(`(() => { const s = getSelection(); return Boolean(s && s.anchorOffset === 0); })()`);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      pressKey('Home');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      if (await atLineStart()) return;
+    }
+    throw new Error(`第 ${index + 1} 项光标未能回到行首`);
   };
 
   const readBlocks = () =>
@@ -4173,6 +4180,117 @@ async function runTests() {
     { label: '恢复自动保存后写盘', timeout: 8000 }
   ).catch(() => null);
   check('恢复自动保存后按间隔写盘', onDisk !== null, String(onDisk));
+
+  // 多标签溢出：页面不能被标签栏撑宽，正文保持居中；活动标签始终在可视区内；
+  // 右键当前标签「关闭其他标签」要能关掉其余全部标签
+  winAction(ctxWin, 'view:toggle-mode');
+  await waitFor(() => execIn(ctxWin, `Boolean(document.querySelector('.ProseMirror'))`), {
+    label: '回到渲染模式（多标签用例）',
+    timeout: 8000
+  }).catch(() => undefined);
+  const longTabNames = Array.from(
+    { length: 12 },
+    (_, i) => `2026-12-18-季度运维复盘与基础设施改造计划总览-第${i + 1}版.md`
+  );
+  for (const name of longTabNames) {
+    const filePath = join(root, name);
+    writeFileSync(filePath, `# ${name}\n\n正文\n`, 'utf-8');
+    winAction(ctxWin, 'file:open-recent-path', filePath);
+    await waitFor(
+      () =>
+        execIn(
+          ctxWin,
+          `[...document.querySelectorAll('.tab-name')].some((el) => el.textContent === ${JSON.stringify(name)})`
+        ),
+      { label: `打开长名标签 ${name}`, timeout: 15000 }
+    );
+  }
+  // 平滑滚动有动画，等标签栏稳定下来
+  await waitFor(
+    () =>
+      execIn(
+        ctxWin,
+        `(() => {
+          const container = document.querySelector('.tab-scroll');
+          const active = document.querySelector('.tab-active');
+          if (!container || !active) return false;
+          const box = container.getBoundingClientRect();
+          const tab = active.getBoundingClientRect();
+          return tab.left >= box.left - 2 && tab.right <= box.right + 2;
+        })()`
+      ),
+    { label: '活动标签滚入可视区', timeout: 6000 }
+  ).catch(() => null);
+  const overflowLayout = await execIn(
+    ctxWin,
+    `(() => {
+      const doc = document.documentElement;
+      const scroll = document.querySelector('.editor-scroll');
+      const inner = document.querySelector('.editor-inner');
+      const tabScroll = document.querySelector('.tab-scroll');
+      const active = document.querySelector('.tab-active');
+      const sr = scroll.getBoundingClientRect();
+      const ir = inner.getBoundingClientRect();
+      const tr = tabScroll.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      return {
+        tabs: document.querySelectorAll('.tab').length,
+        overflowX: doc.scrollWidth - window.innerWidth,
+        centered: Math.abs((sr.left + sr.right) / 2 - (ir.left + ir.right) / 2) <= 2,
+        tabScrollable: tabScroll.scrollWidth > tabScroll.clientWidth,
+        activeVisible: ar.left >= tr.left - 2 && ar.right <= tr.right + 2
+      };
+    })()`
+  );
+  check(
+    '多标签溢出时页面不被撑宽、正文仍居中',
+    overflowLayout.overflowX <= 1 && overflowLayout.centered,
+    JSON.stringify(overflowLayout)
+  );
+  check(
+    '标签栏可横向滚动且当前标签在可视区内',
+    overflowLayout.tabScrollable && overflowLayout.activeVisible,
+    JSON.stringify(overflowLayout)
+  );
+
+  // 右键当前（活动）标签 → 关闭其他标签
+  const openMenuResult = await execIn(
+    ctxWin,
+    `(() => {
+      const tab = document.querySelector('.tab-active');
+      if (!tab) return 'no-active';
+      const rect = tab.getBoundingClientRect();
+      tab.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true,
+        clientX: Math.round(rect.left + 10), clientY: Math.round(rect.top + rect.height / 2)
+      }));
+      return 'opened';
+    })()`
+  );
+  await waitFor(() => execIn(ctxWin, `Boolean(document.querySelector('.tab-context-menu'))`), {
+    label: '右键当前标签弹出菜单',
+    timeout: 5000
+  }).catch(() => undefined);
+  await execIn(
+    ctxWin,
+    `[...document.querySelectorAll('.tab-context-item')].find((el) => el.textContent.includes('关闭其他标签'))?.click()`
+  );
+  const afterCloseOthersActive = await waitFor(
+    () =>
+      execIn(
+        ctxWin,
+        `(() => {
+          const tabs = [...document.querySelectorAll('.tab')];
+          return tabs.length === 1 ? tabs[0].querySelector('.tab-name').textContent : null;
+        })()`
+      ),
+    { label: '右键当前标签关闭其他标签', timeout: 15000 }
+  ).catch(() => null);
+  check(
+    '右键当前标签关闭其他标签，只剩该标签',
+    openMenuResult === 'opened' && afterCloseOthersActive === longTabNames[longTabNames.length - 1],
+    String(afterCloseOthersActive)
+  );
 
   // 收尾：关掉测试窗口，别让它留在 Dock / 任务栏上
   ctxWin.close();

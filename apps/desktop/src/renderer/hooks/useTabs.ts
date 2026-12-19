@@ -98,21 +98,32 @@ export function useTabs({ editorRef, history, onSessionRestored, onNotice }: Use
     []
   );
 
-  /** 内容变化回调：更新活动标签的 content + dirty */
-  const handleChange = useCallback((markdown: string) => {
+  /**
+   * 把编辑器回写的 markdown 合并进标签列表（纯函数，返回新数组）。
+   *
+   * 单独抽出来是为了让 closeTab 也能同步更新 `tabsRef`：关闭前必须先把编辑器里
+   * 尚未回写的改动落到快照上，否则后面的 `setTabs(rest)` 会用旧快照把刚敲的内容盖掉。
+   */
+  const mergeEditorChange = useCallback((list: Tab[], markdown: string): Tab[] => {
     const id = activeIdRef.current;
-    setTabs((prev) =>
-      prev.map((t) => {
-        if (t.id !== id) return t;
-        // 编辑器为保证表格等非文本块末尾可输入会补一个空段落，序列化后
-        // 只多出尾部换行。这类变化不算用户编辑，避免打开文件就被误标脏。
-        if (t.content.replace(/\s+$/, '') === markdown.replace(/\s+$/, '')) {
-          return t.content === markdown ? t : { ...t, content: markdown };
-        }
-        return { ...t, content: markdown, dirty: true };
-      })
-    );
+    return list.map((t) => {
+      if (t.id !== id) return t;
+      // 编辑器为保证表格等非文本块末尾可输入会补一个空段落，序列化后
+      // 只多出尾部换行。这类变化不算用户编辑，避免打开文件就被误标脏。
+      if (t.content.replace(/\s+$/, '') === markdown.replace(/\s+$/, '')) {
+        return t.content === markdown ? t : { ...t, content: markdown };
+      }
+      return { ...t, content: markdown, dirty: true };
+    });
   }, []);
+
+  /** 内容变化回调：更新活动标签的 content + dirty */
+  const handleChange = useCallback(
+    (markdown: string) => {
+      setTabs((prev) => mergeEditorChange(prev, markdown));
+    },
+    [mergeEditorChange]
+  );
 
   /** 直接替换当前标签内容（源码格式化、查找替换、粘贴图片等用） */
   const setActiveContent = useCallback((content: string, dirty = true) => {
@@ -192,15 +203,19 @@ export function useTabs({ editorRef, history, onSessionRestored, onNotice }: Use
    */
   const closeTab = useCallback(
     async (id: string): Promise<boolean> => {
-      // 关闭前先落定未回写的改动，避免刚敲的内容没进 content 就被写盘/丢弃
-      const markdown = flushEditor();
+      // 关闭前先落定未回写的改动：同步写进 tabsRef 快照。
+      // 这里不能只调 handleChange（它的 setTabs 是异步的）——下面 await 写盘之后
+      // setTabs(rest) 若基于旧快照，会把刚敲的内容与 dirty 标记一起盖掉。
+      const flushed = editorRef.current?.flushMarkdown?.();
+      if (typeof flushed === 'string') {
+        tabsRef.current = mergeEditorChange(tabsRef.current, flushed);
+      }
       const prev = tabsRef.current;
       const index = prev.findIndex((t) => t.id === id);
       if (index < 0) return true;
       const target = prev[index];
-      const content =
-        target.id === activeIdRef.current && markdown !== undefined ? markdown : target.content;
-      const dirty = target.dirty || content !== target.content;
+      const content = target.content;
+      const dirty = target.dirty;
 
       // 有路径的改动补写一次：自动保存的防抖可能还没到，关掉标签会取消那次保存
       if (target.path && dirty) {
@@ -254,7 +269,25 @@ export function useTabs({ editorRef, history, onSessionRestored, onNotice }: Use
       setSaveState({ kind: 'idle' });
       return true;
     },
-    [editorRef, history, flushEditor]
+    [editorRef, history, mergeEditorChange]
+  );
+
+  /**
+   * 安全版 closeTab：任何异常都转成状态栏提示并返回 false。
+   * 所有调用方（× 按钮 / 菜单 / 批量）都是 `void closeTab(...)` 的即发即忘，
+   * 异常没接住只会变成未处理的 Promise 拒绝——界面表现就是「点了没反应」。
+   */
+  const closeTabSafe = useCallback(
+    async (id: string): Promise<boolean> => {
+      try {
+        return await closeTab(id);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        notifyRef.current.onNotice?.(`关闭标签失败：${message}`);
+        return false;
+      }
+    },
+    [closeTab]
   );
 
   /**
@@ -265,11 +298,11 @@ export function useTabs({ editorRef, history, onSessionRestored, onNotice }: Use
   const closeTabs = useCallback(
     async (ids: string[]): Promise<void> => {
       for (const id of ids) {
-        const closed = await closeTab(id);
+        const closed = await closeTabSafe(id);
         if (!closed) return;
       }
     },
-    [closeTab]
+    [closeTabSafe]
   );
 
   /** 打开文件内容（新建/复用标签），供对话框、拖拽、open-file 事件复用 */
@@ -782,7 +815,7 @@ export function useTabs({ editorRef, history, onSessionRestored, onNotice }: Use
     newTab,
     showMarkdownExample,
     selectTab,
-    closeTab,
+    closeTab: closeTabSafe,
     closeTabs,
     reopenClosedTab,
     autoSaveDelayMs,

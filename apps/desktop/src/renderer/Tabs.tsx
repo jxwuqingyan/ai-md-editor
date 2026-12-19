@@ -85,12 +85,38 @@ export default function Tabs({
 
   const [menu, setMenu] = useState<TabMenuState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  /** 标签滚动区：活动标签需要被滚到中间，开多个文档后新标签在末尾不会看不见 */
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // 把活动标签滚动到可视区中间：打开文档时新标签追加在末尾，
+  // 超出宽度后如果不滚动，当前文档的标签会被挤到视口外（看起来像「当前打开的标签不见了」）。
+  // 两端空间不足时自然被夹在 [0, maxScroll]，用 smooth 保持与侧栏一致的克制动效。
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const active = container.querySelector<HTMLElement>('.tab-active');
+    if (!active) return;
+    const box = container.getBoundingClientRect();
+    const tabBox = active.getBoundingClientRect();
+    const target =
+      container.scrollLeft + (tabBox.left - box.left) - (container.clientWidth - tabBox.width) / 2;
+    const max = Math.max(0, container.scrollWidth - container.clientWidth);
+    const left = Math.min(Math.max(0, target), max);
+    if (Math.abs(left - container.scrollLeft) > 1) {
+      container.scrollTo({ left, behavior: 'smooth' });
+    }
+  }, [activeId, tabs.length]);
 
   // 点空白 / Esc / 滚动 / 窗口失焦都关掉菜单，避免残留在界面上
   useEffect(() => {
     if (!menu) return;
     const close = (event: Event): void => {
       if (event.type === 'mousedown' && menuRef.current?.contains(event.target as Node)) return;
+      // 标签栏自身滚动不算「页面滚动」：右键切换标签时活动标签会自动滚到中间，
+      // 若把这个 scroll 当成滚动关闭菜单，右键菜单会一出现就消失
+      if (event.type === 'scroll' && (event.target as Element | null)?.classList?.contains('tab-scroll')) {
+        return;
+      }
       setMenu(null);
     };
     const onKey = (event: KeyboardEvent): void => {
@@ -132,7 +158,7 @@ export default function Tabs({
 
   return (
     <div className="tabbar">
-      <div className="tab-scroll">
+      <div className="tab-scroll" ref={scrollRef}>
         {tabs.map((tab) => {
           const duplicated = (nameCounts.get(normalizeName(tab.name)) ?? 0) > 1;
           const dirLabel = duplicated && tab.path ? parentDirName(tab.path) : '';

@@ -43,6 +43,11 @@ body {
 /* ============ 应用骨架 ============ */
 .app {
   display: grid;
+  /* 必须显式给列宽 minmax(0, 1fr)：默认的 auto 列会被标签栏的长内容撑开。
+     开多个文档后标签超出窗口宽度时，整列会被撑到标签总宽（如 9 个标签 → 1834px），
+     `.main` 跟着变宽，而 `.editor-inner` 的 `margin: 0 auto` 是在这个超宽列里居中，
+     视觉上正文就偏到右侧、看起来「不居中」，页面还会出现横向滚动。 */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 36px 1fr 26px;
   height: 100%;
 }
@@ -99,6 +104,8 @@ button:focus-visible {
 .tabbar {
   display: flex;
   align-items: stretch;
+  /* 作为 grid 子项允许被压缩到列宽内，避免标签总宽把整行撑开 */
+  min-width: 0;
   background: var(--bg-app);
   border-bottom: 1px solid var(--border-subtle);
   /* 必须保持 visible，否则右上角主题下拉会被裁切 */
